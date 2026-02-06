@@ -15,10 +15,11 @@ class NHL_api: ObservableObject{
     @Published var schedule: Schedule? = nil
     @Published var prevStandings: Standing? = nil
     @Published var curStandings: Standing? = nil
+    @Published var teamStats: [TeamSeasonStats] = []
     
     // handle all calls to the api, returning only json values
-    // populateStats details whether you want to call the api to get the stats of a game
-    //  -> only applicable when you have a game in the future
+    // populateStats details whether you want to call the api to get the stats of a game or the stats for team
+    //  -> only applicable to differentiate results for a game in the future vs ongoing or completed
     func populateSchedule(url: String, populateStats: Bool) throws {
         // reset box score becuase we are on a new day
         // othewise this ends up appending onto the previous or next day
@@ -40,6 +41,8 @@ class NHL_api: ObservableObject{
                     // with the game data, now we can populate the stats
                     if (populateStats) {
                         try self.populateArrayOfGames()
+                    } else {
+                        try self.populateArrayOfTeamStats()
                     }
                 } catch {
                     print("Decoding error:", error)
@@ -95,6 +98,28 @@ class NHL_api: ObservableObject{
         }.resume()
     }
     
+    func populateSeasonStats(url: String, completion: @escaping (TeamSeasonStats) -> Void) throws {
+        
+        guard let url = URL(string: url) else {
+            throw NSError()
+        }
+        
+        URLSession.shared.dataTask(with: url) {data, _,_ in
+            guard let data = data else {
+                return
+            }
+            DispatchQueue.main.async {
+                do {
+                    let result = try JSONDecoder().decode(TeamSeasonStats.self, from: data)
+                    completion(result)
+                } catch {
+                    print("Issue creating season stats")
+                }
+            }
+            
+        }
+    }
+    
     // must be called when schedule is non-nil!!
     func populateArrayOfGames() throws{
         for game in schedule!.games {
@@ -103,4 +128,19 @@ class NHL_api: ObservableObject{
             }
         }
     }
+    
+    // must be called when schedule is non-nil!!
+    func populateArrayOfTeamStats() throws {
+        for game in schedule!.games {
+            // the team is referenced using the team code (which luckily is the same as the team abbreviation)
+            try populateSeasonStats(url: "https://api-web.nhle.com/v1/club-stats/\(game.awayTeam.abbrev)/now") { result in
+                self.teamStats.append(result)
+            }
+            try populateSeasonStats(url: "https://api-web.nhle.com/v1/club-stats/\(game.homeTeam.abbrev)/now") { result in
+                self.teamStats.append(result)
+            }
+        }
+    }
+    
+
 }
